@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega" //nolint:staticcheck // Gomega matchers are designed to be used with dot import
@@ -25,6 +26,15 @@ const (
 	// remoteHoldFinalizer holds the remote ConfigMap in deletion. The applier's server-side
 	// apply does not own metadata.finalizers, so it leaves this finalizer alone.
 	remoteHoldFinalizer = "e2e.hyperfleet.io/hold"
+
+	// noRewriteWindow covers three applier passes. The e2e applier runs a pass
+	// every 5s.
+	noRewriteWindow = 15 * time.Second
+
+	// heldDeleteWindow covers at least one adapter run after the applier reports
+	// the held delete. The sentinel polls every 5s and sends a new event for an
+	// unreconciled cluster after 10s, and the applier runs a pass every 5s.
+	heldDeleteWindow = 30 * time.Second
 )
 
 // Strategic merge patches that add and remove remoteHoldFinalizer without touching
@@ -138,7 +148,7 @@ var _ = ginkgo.Describe("[Suite: adapter][remote-transport] Adapter Framework - 
 					g.Expect(err).NotTo(HaveOccurred())
 					g.Expect(current.ResourceVersion).To(Equal(resourceVersion),
 						"ConfigMap %s/%s was rewritten at an unchanged generation", remote, remoteConfigMapName)
-				}, 3*h.Cfg.Polling.Interval, h.Cfg.Polling.Interval).Should(Succeed())
+				}, noRewriteWindow, h.Cfg.Polling.Interval).Should(Succeed())
 			})
 
 		// The adapter must see the applier confirm the delete before it reports Finalized,
@@ -205,7 +215,7 @@ var _ = ginkgo.Describe("[Suite: adapter][remote-transport] Adapter Framework - 
 					g.Expect(h.HasAdapterCondition(statuses.Items[i].Conditions,
 						client.ConditionTypeFinalized, client.AdapterConditionStatusTrue)).To(BeFalse(),
 						"adapter %s should not report Finalized=True while the ConfigMap is held", adapter)
-				}, 3*h.Cfg.Polling.Interval, h.Cfg.Polling.Interval).Should(Succeed())
+				}, heldDeleteWindow, h.Cfg.Polling.Interval).Should(Succeed())
 
 				ginkgo.By("releasing the finalizer")
 				_, err = configMaps.Patch(ctx, remoteConfigMapName, types.StrategicMergePatchType,

@@ -49,7 +49,7 @@ const (
 	DefaultAdapterProcessingTimeout = 5 * time.Minute
 
 	// DefaultPollInterval is the default interval for polling operations
-	DefaultPollInterval = 10 * time.Second
+	DefaultPollInterval = 2 * time.Second
 
 	// DefaultLogLevel is the default log level
 	DefaultLogLevel = LogLevelInfo

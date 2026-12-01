@@ -78,9 +78,8 @@ polling:
   # Higher values = slower feedback, lower API load
   #
   # Format: Duration string
-  # Recommended: 10s for production, 5s for development (faster feedback)
   # Can be overridden by: HYPERFLEET_POLLING_INTERVAL
-  interval: 10s
+  interval: 2s
 
 # ============================================================================
 # Logging Configuration
