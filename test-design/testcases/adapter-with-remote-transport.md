@@ -193,15 +193,15 @@ kubectl get configmap cluster-config -n ${CLUSTER_ID}-remote -o jsonpath='{.meta
 **Expected Result:**
 - `deletionTimestamp` is set within `timeouts.adapter.processing`: the applier issued the delete
 
-#### Step 4: Verify the delete stays held through at least one adapter run
+#### Step 4: Verify the delete stays held through the next adapter run
 **Action:**
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' ${API_URL}/api/hyperfleet/v1/clusters/${CLUSTER_ID}
 kubectl get namespace ${CLUSTER_ID}-remote -o jsonpath='{.metadata.deletionTimestamp}{"\n"}'
 curl -s ${API_URL}/api/hyperfleet/v1/clusters/${CLUSTER_ID}/statuses \
   | jq --arg a "${ADAPTER_NAME}" '.items[] | select(.adapter == $a) | .conditions[] | select(.type == "Finalized")'
-# repeat until the adapter has run at least once after the applier reported the held delete
-# (the sentinel polls every 5s and sends a new event for an unreconciled cluster after 10s)
+# repeat for 30s after Step 3, long enough for at least one more adapter run
+# (the sentinel polls every 5s and re-sends an event for an unreconciled cluster after 10s)
 ```
 
 **Expected Result:**
@@ -293,14 +293,14 @@ curl -s ${API_URL}/api/hyperfleet/v1/clusters/${CLUSTER_ID}/statuses \
 - `Health` is `True`: the adapter ran, only delivery is missing
 - `Applied` is not `True`
 
-#### Step 4: Verify the cluster stays unreconciled through at least one adapter run
+#### Step 4: Verify the cluster stays unreconciled through the next adapter run
 **Action:**
 ```bash
 curl -s ${API_URL}/api/hyperfleet/v1/clusters/${CLUSTER_ID} \
   | jq '.status.conditions[] | select(.type == "Reconciled")'
 kubectl get namespace ${CLUSTER_ID}-remote
-# repeat until the adapter has run at least once while the applier is down
-# (the sentinel polls every 5s and sends a new event for an unreconciled cluster after 10s)
+# repeat for 30s after Step 3, long enough for at least one more adapter run while the applier is down
+# (the sentinel polls every 5s and re-sends an event for an unreconciled cluster after 10s)
 ```
 
 **Expected Result:**
