@@ -3,7 +3,6 @@ package adapter
 import (
 	"context"
 	"slices"
-	"time"
 
 	"github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega" //nolint:staticcheck // Gomega matchers are designed to be used with dot import
@@ -17,11 +16,6 @@ import (
 
 // applierSelector selects the applier Deployment and its pods in the run namespace.
 const applierSelector = "app.kubernetes.io/instance=hyperfleet-applier"
-
-// applierDownWindow covers at least one adapter run while the applier is down.
-// The sentinel polls every 5s and sends a new event for an unreconciled cluster
-// after 10s.
-const applierDownWindow = 30 * time.Second
 
 // With the applier down nothing serves the desires the remote adapter writes, so its read
 // desires stay unsynced: the adapter runs healthy but cannot report its objects applied,
@@ -132,6 +126,7 @@ var _ = ginkgo.Describe(
 				}, h.Cfg.Timeouts.Adapter.Processing, h.Cfg.Polling.Interval).Should(Succeed())
 
 				ginkgo.By("verifying the cluster stays unreconciled and nothing reaches the target")
+				// Two sentinel re-send cycles: one may already be underway when the check starts.
 				Consistently(func(g Gomega) {
 					cl, pollErr := h.Poll(ctx, h.Entities.MustGet("Cluster"), "", clusterID)()
 					g.Expect(pollErr).NotTo(HaveOccurred())
@@ -142,7 +137,7 @@ var _ = ginkgo.Describe(
 					_, getErr := h.K8sClient.CoreV1().Namespaces().Get(ctx, remote, metav1.GetOptions{})
 					g.Expect(apierrors.IsNotFound(getErr)).To(BeTrue(),
 						"Namespace %s should not exist while the applier is unavailable, got err=%v", remote, getErr)
-				}, applierDownWindow, h.Cfg.Polling.Interval).Should(Succeed())
+				}, 2*h.Cfg.Sentinel.ResendCycle(), h.Cfg.Polling.Interval).Should(Succeed())
 
 				ginkgo.By("restoring the applier")
 				Expect(h.ScaleDeploymentBySelector(ctx, ns, applierSelector, applierReplicas)).

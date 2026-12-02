@@ -3,7 +3,6 @@ package cluster
 import (
 	"context"
 	"os"
-	"time"
 
 	"github.com/openshift-hyperfleet/hyperfleet-e2e/pkg/config"
 
@@ -14,11 +13,6 @@ import (
 	"github.com/openshift-hyperfleet/hyperfleet-e2e/pkg/helper"
 	"github.com/openshift-hyperfleet/hyperfleet-e2e/pkg/labels"
 )
-
-// crashAdapterDownWindow covers at least one report from the other adapters
-// while the crash-adapter is down. The sentinel polls every 5s and sends a new
-// event for an unreconciled cluster after 10s.
-const crashAdapterDownWindow = 30 * time.Second
 
 var _ = ginkgo.Describe("[Suite: cluster][negative] Cluster Can Reach Correct Status After Adapter Crash and Recovery",
 	ginkgo.Serial, // Serial: kills and restarts adapter pod, disrupts concurrent specs
@@ -219,6 +213,7 @@ func verifyAdapterAbsent(ctx context.Context, h *helper.Helper, clusterID, adapt
 
 // verifyClusterNotReconciled verifies the cluster Reconciled condition remains False.
 func verifyClusterNotReconciled(ctx context.Context, h *helper.Helper, clusterID string) {
+	// Two sentinel re-send cycles: one may already be underway when the check starts.
 	Consistently(func(g Gomega) {
 		cl, err := h.Client.GetCluster(ctx, clusterID)
 		g.Expect(err).NotTo(HaveOccurred(), "failed to get cluster")
@@ -227,7 +222,7 @@ func verifyClusterNotReconciled(ctx context.Context, h *helper.Helper, clusterID
 		g.Expect(h.HasResourceCondition(cl.Status.Conditions,
 			client.ConditionTypeReconciled, client.ResourceConditionStatusFalse)).To(BeTrue(),
 			"cluster Reconciled condition should remain False while crash-adapter is unavailable")
-	}, crashAdapterDownWindow, h.Cfg.Polling.Interval).Should(Succeed())
+	}, 2*h.Cfg.Sentinel.ResendCycle(), h.Cfg.Polling.Interval).Should(Succeed())
 }
 
 // verifyAdapterRecovery verifies the specified adapter has recovered with correct conditions.

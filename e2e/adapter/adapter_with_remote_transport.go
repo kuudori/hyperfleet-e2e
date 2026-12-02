@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"time"
 
 	"github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega" //nolint:staticcheck // Gomega matchers are designed to be used with dot import
@@ -26,15 +25,6 @@ const (
 	// remoteHoldFinalizer holds the remote ConfigMap in deletion. The applier's server-side
 	// apply does not own metadata.finalizers, so it leaves this finalizer alone.
 	remoteHoldFinalizer = "e2e.hyperfleet.io/hold"
-
-	// noRewriteWindow covers three applier passes. The e2e applier runs a pass
-	// every 5s.
-	noRewriteWindow = 15 * time.Second
-
-	// heldDeleteWindow covers at least one adapter run after the applier reports
-	// the held delete. The sentinel polls every 5s and sends a new event for an
-	// unreconciled cluster after 10s, and the applier runs a pass every 5s.
-	heldDeleteWindow = 30 * time.Second
 )
 
 // Strategic merge patches that add and remove remoteHoldFinalizer without touching
@@ -143,12 +133,13 @@ var _ = ginkgo.Describe("[Suite: adapter][remote-transport] Adapter Framework - 
 				// generation stays the same.
 				ginkgo.By("verifying the applier does not rewrite the ConfigMap while the generation is unchanged")
 				resourceVersion := configMap.ResourceVersion
+				// Three applier passes.
 				Consistently(func(g Gomega) {
 					current, err := h.K8sClient.FetchConfigMap(ctx, remote, remoteConfigMapName)
 					g.Expect(err).NotTo(HaveOccurred())
 					g.Expect(current.ResourceVersion).To(Equal(resourceVersion),
 						"ConfigMap %s/%s was rewritten at an unchanged generation", remote, remoteConfigMapName)
-				}, noRewriteWindow, h.Cfg.Polling.Interval).Should(Succeed())
+				}, 3*h.Cfg.Applier.PollInterval, h.Cfg.Polling.Interval).Should(Succeed())
 			})
 
 		// The adapter must see the applier confirm the delete before it reports Finalized,
@@ -195,6 +186,7 @@ var _ = ginkgo.Describe("[Suite: adapter][remote-transport] Adapter Framework - 
 				// adapter's reports during the hold carry Available=Unknown, which the API
 				// discards, so the API still shows the pre-delete status.
 				ginkgo.By("verifying the cluster is not finalized while the ConfigMap is held")
+				// Two sentinel re-send cycles: one may already be underway when the check starts.
 				Consistently(func(g Gomega) {
 					status, pollErr := h.PollHTTPStatus(ctx, h.Entities.MustGet("Cluster"), "", clusterID)()
 					g.Expect(pollErr).NotTo(HaveOccurred())
@@ -215,7 +207,7 @@ var _ = ginkgo.Describe("[Suite: adapter][remote-transport] Adapter Framework - 
 					g.Expect(h.HasAdapterCondition(statuses.Items[i].Conditions,
 						client.ConditionTypeFinalized, client.AdapterConditionStatusTrue)).To(BeFalse(),
 						"adapter %s should not report Finalized=True while the ConfigMap is held", adapter)
-				}, heldDeleteWindow, h.Cfg.Polling.Interval).Should(Succeed())
+				}, 2*h.Cfg.Sentinel.ResendCycle(), h.Cfg.Polling.Interval).Should(Succeed())
 
 				ginkgo.By("releasing the finalizer")
 				_, err = configMaps.Patch(ctx, remoteConfigMapName, types.StrategicMergePatchType,
